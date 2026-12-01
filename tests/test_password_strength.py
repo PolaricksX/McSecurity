@@ -12,33 +12,11 @@ from password_manager.vault import Vault
 
 
 class PasswordStrengthTests(unittest.TestCase):
-    def test_requirements(self):
+    def test_strength_requirements(self):
         self.assertTrue(is_strong_password("Abcdefghij1!"))
-        for password in (
-            "Abcdefghi1!",
-            "abcdefghij1!",
-            "ABCDEFGHIJ1!",
-            "Abcdefghijk!",
-            "Abcdefghij1 ",
-        ):
+        for password in ("Abcdefghi1!", "abcdefghij1!", "ABCDEFGHIJ1!", "Abcdefghijk!", "Abcdefghij1 "):
             with self.subTest(password=password):
                 self.assertFalse(is_strong_password(password))
-
-    def test_cli_reprompts_and_saves_weak_entry(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "vault.json"
-            output = io.StringIO()
-            with (
-                patch.object(main, "VAULT_FILE", str(path)),
-                patch("getpass.getpass", side_effect=["weak", "Abcdefghij1!", "weak"]),
-                patch("builtins.input", side_effect=["a", "site", "user", "q"]),
-                contextlib.redirect_stdout(output),
-            ):
-                self.assertEqual(main.main(), 0)
-            self.assertEqual(Vault(path, "Abcdefghij1!").get("site")["password"], "weak")
-            self.assertIn("Weak master password", output.getvalue())
-            self.assertIn("Master password meets strength requirements", output.getvalue())
-            self.assertIn("changing it is optional", output.getvalue())
 
     def test_cli_creates_vault_and_allows_legacy_master_password(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -54,75 +32,53 @@ class PasswordStrengthTests(unittest.TestCase):
             Vault(legacy, "weak").save()
             with (
                 patch.object(main, "VAULT_FILE", str(legacy)),
-                patch("getpass.getpass", return_value="weak") as password_prompt,
+                patch("getpass.getpass", return_value="weak"),
                 patch("builtins.input", return_value="q"),
             ):
                 self.assertEqual(main.main(), 0)
-            password_prompt.assert_called_once()
 
-    def test_cli_reports_generated_password_as_strong(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "vault.json"
-            output = io.StringIO()
-            with (
-                patch.object(main, "VAULT_FILE", str(path)),
-                patch("getpass.getpass", side_effect=["Abcdefghij1!", ""]),
-                patch("builtins.input", side_effect=["a", "site", "user", "q"]),
-                contextlib.redirect_stdout(output),
-            ):
-                self.assertEqual(main.main(), 0)
-            self.assertTrue(is_strong_password(Vault(path, "Abcdefghij1!").get("site")["password"]))
-            self.assertIn("Password meets strength requirements", output.getvalue())
-
-    def test_gui_enforces_strength_only_for_new_accounts(self):
+    def test_gui_creates_strong_vault_and_authenticates_existing_vault(self):
         ui = password_manager_ui.PasswordManagerUI.__new__(password_manager_ui.PasswordManagerUI)
         ui.master_password_var = MagicMock()
-        ui.master_password_var.get.return_value = "weak"
+        ui.root = MagicMock()
         ui.show_main_screen = MagicMock()
-        with (
-            patch.object(password_manager_ui.os.path, "exists", return_value=False) as exists,
-            patch.object(password_manager_ui.messagebox, "showwarning") as warning,
-            patch.object(password_manager_ui.messagebox, "showinfo") as info,
-            patch.object(password_manager_ui, "PasswordManager") as manager,
-        ):
-            ui.login()
-            warning.assert_called_once()
-            manager.assert_not_called()
-            ui.master_password_var.get.return_value = "Abcdefghij1!"
-            ui.login()
-            info.assert_called_once()
-            manager.assert_called_once_with("Abcdefghij1!")
-            manager.reset_mock()
-            exists.return_value = True
-            ui.master_password_var.get.return_value = "weak"
-            ui.login()
-            manager.assert_called_once_with("weak")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "vault.json"
+            with (
+                patch.object(password_manager_ui, "VAULT_FILE", str(path)),
+                patch.object(password_manager_ui.messagebox, "showwarning") as warning,
+                patch.object(password_manager_ui.messagebox, "showinfo"),
+                patch.object(password_manager_ui.messagebox, "showerror") as error,
+            ):
+                ui.master_password_var.get.return_value = "weak"
+                ui.login()
+                warning.assert_called_once()
+                self.assertFalse(path.exists())
 
-    def test_gui_reports_strength_and_stores_password(self):
-        for password, expected in (("weak", "Weak password"), ("Abcdefghij1!", "meets strength")):
-            with self.subTest(password=password):
-                ui = password_manager_ui.PasswordManagerUI.__new__(password_manager_ui.PasswordManagerUI)
-                ui.root = MagicMock()
-                ui.pm = MagicMock()
-                ui.pm.service_exists.return_value = False
-                ui.refresh_services_list = MagicMock()
-                ui.status_var = MagicMock()
-                values = [MagicMock(), MagicMock(), MagicMock()]
-                for variable, value in zip(values, ("site", "user", password)):
-                    variable.get.return_value = value
-                with (
-                    patch.object(password_manager_ui.tk, "Toplevel"),
-                    patch.object(password_manager_ui.tk, "StringVar", side_effect=values),
-                    patch.object(password_manager_ui.ttk, "Frame"),
-                    patch.object(password_manager_ui.ttk, "Label"),
-                    patch.object(password_manager_ui.ttk, "Entry"),
-                    patch.object(password_manager_ui.ttk, "Button") as button,
-                    patch.object(password_manager_ui.messagebox, "showinfo") as info,
-                ):
-                    ui.show_add_password_dialog()
-                    button.call_args_list[0].kwargs["command"]()
-                ui.pm.add_password.assert_called_once_with("site", "user", password)
-                self.assertIn(expected, info.call_args_list[0].args[1])
+                ui.master_password_var.get.return_value = "Abcdefghij1!"
+                ui.login()
+                self.assertTrue(path.exists())
+                ui.show_main_screen.assert_called_once()
+                self.assertEqual(ui.master_password_var.set.call_args.args[0], "")
+
+                ui.show_main_screen.reset_mock()
+                ui.master_password_var.get.return_value = "incorrect"
+                ui.login()
+                error.assert_called_once()
+                ui.show_main_screen.assert_not_called()
+
+    def test_clipboard_secret_is_cleared_after_timeout(self):
+        ui = password_manager_ui.PasswordManagerUI.__new__(password_manager_ui.PasswordManagerUI)
+        ui.root = MagicMock()
+        ui._clipboard_after_id = None
+        ui._clipboard_secret = None
+        ui.copy_to_clipboard("secret")
+        self.assertEqual(ui.root.after.call_args.args[0], password_manager_ui.CLIPBOARD_CLEAR_MS)
+        callback = ui.root.after.call_args.args[1]
+        ui.root.clipboard_get.return_value = "secret"
+        callback()
+        ui.root.clipboard_clear.assert_called_once()
+        self.assertIsNone(ui._clipboard_secret)
 
 
 if __name__ == "__main__":

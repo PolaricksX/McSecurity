@@ -12,36 +12,38 @@ A simple Python password manager with a command-line interface and Tkinter GUI.
 pip install -r requirements.txt
 ```
 
-## CLI
+## Run
 
 ```bash
 python main.py
-```
-
-## GUI
-
-```bash
 python -m password_manager.password_manager_ui
 ```
 
-The GUI and CLI use the same `vault.json` encrypted vault. When no vault exists, a
-new master password must contain at least 12 characters and include an uppercase
-letter, a lowercase letter, a number, and a non-whitespace symbol.
+Both interfaces use the same encrypted `vault.json`. A new master password must
+contain at least 12 characters with uppercase, lowercase, a number, and a
+non-whitespace symbol. Existing vaults continue to use their original master
+password. Saved entry passwords receive strength guidance, but weak ones are
+still allowed to preserve the CLI's behavior.
 
-An existing vault can be opened with its original master password, including weak
-legacy passwords. Stored passwords receive the same strength guidance, but weak
-passwords are allowed after a reminder.
+## Security notes and limitations
 
-## GUI Features
-
-- Create and open an encrypted vault
-- Add or update site credentials
-- View and hide saved passwords
-- Copy passwords to the clipboard
-- Delete credentials
-- List stored sites
-- Generate cryptographically secure passwords
-- Lock/logout and return to authentication
+- Vault contents are encrypted with Fernet using a key derived from the master
+  password via PBKDF2-HMAC-SHA256. The salt is random and stored with the vault.
+- Vault saves use an atomic file replacement and set restrictive file permissions
+  on POSIX systems where supported. This reduces partial-write and casual
+  same-machine exposure; it does not protect a computer already controlled by
+  malware or another user running with equivalent privileges.
+- GUI clipboard copies are cleared after 30 seconds when the clipboard still
+  contains the copied value, and on logout or app close. Clipboard managers or
+  other applications may retain prior clipboard contents, so avoid copying on
+  untrusted systems.
+- There is no cloud synchronization, automatic backup, or master-password
+  recovery. Losing the master password means the encrypted vault cannot be
+  recovered; keep a secure, separate backup of `vault.json`.
+- Weak saved passwords remain permitted after a warning, matching the console
+  version. The application has not undergone a professional security audit and
+  should be treated as an educational project rather than audited password
+  manager software.
 
 ## Tests
 
