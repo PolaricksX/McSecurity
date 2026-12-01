@@ -1,7 +1,3 @@
-# Program flowchart
-
-The CLI and GUI share the same encrypted `vault.json` format and `Vault` implementation. GUI-specific clipboard cleanup and failed-save rollback are shown in the lower flow.
-
 ```mermaid
 flowchart TD
     A([Start]) --> B{Launch interface}
@@ -68,14 +64,4 @@ flowchart TD
     AO -- No --> U
     U -- Logout / quit --> AR[GUI: clear copied value if still present; discard vault session]
     AR --> Z
-```
-
-## Security and persistence notes
-
-- Vault data remains encrypted with Fernet using a PBKDF2-HMAC-SHA256-derived key and a random 16-byte salt.
-- Saving writes encrypted data to a temporary file in the vault directory, flushes and synchronizes it, then uses `os.replace` so a failed replacement does not truncate the existing vault. Temporary files are cleaned up when possible.
-- The temporary file is assigned mode `0600` on POSIX-style systems where supported. This does not defend against malware or users with equivalent privileges.
-- On GUI clipboard copy, McSecurity schedules cleanup after 30 seconds and clears the value on logout/close only if the clipboard still contains the secret. Other clipboard software may retain its own copy.
-- New master passwords must meet the strength rules. Existing vaults continue to use their original master password, and weak stored passwords remain allowed after a reminder.
-- Losing the master password or vault file still means the data cannot be recovered; there is no recovery or cloud backup feature.
 ```
