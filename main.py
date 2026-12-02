@@ -3,16 +3,19 @@ import getpass
 import sys
 from pathlib import Path
 
+from password_manager.audit import DEFAULT_AUDIT_FILE, log_event
 from password_manager.generator import generate_password
 from password_manager.password_strength import REQUIREMENTS, is_strong_password
 from password_manager.vault import Vault
 
 VAULT_FILE = "vault.json"
+AUDIT_FILE = DEFAULT_AUDIT_FILE
 MENU = "[a]dd  [g]et  [d]elete  [l]ist  [n]ew password  [q]uit > "
 
 
 def main() -> int:
     new_vault = not Path(VAULT_FILE).exists()
+    audit_path = Path(VAULT_FILE).with_name(AUDIT_FILE)
     while True:
         master = getpass.getpass("Master password: ")
         if not new_vault or is_strong_password(master):
@@ -24,7 +27,11 @@ def main() -> int:
         vault = Vault(VAULT_FILE, master)
         if new_vault:
             vault.save()
+            log_event("vault_created", interface="cli", details=VAULT_FILE, path=audit_path)
+        else:
+            log_event("login_success", interface="cli", details=VAULT_FILE, path=audit_path)
     except ValueError as exc:
+        log_event("login_failed", interface="cli", details=str(exc), path=audit_path)
         print(exc)
         return 1
     while True:
@@ -43,13 +50,18 @@ def main() -> int:
             entry = vault.get(input("Site: "))
             print(entry if entry else "Not found")
         elif choice == "d":
-            print("Deleted" if vault.delete(input("Site: ")) else "Not found")
-            vault.save()
+            if vault.delete(input("Site: ")):
+                vault.save()
+                print("Deleted")
+            else:
+                print("Not found")
         elif choice == "l":
             print("\n".join(vault.sites()) or "(empty)")
         elif choice == "n":
             print(generate_password())
         elif choice == "q":
+            vault.clear()
+            log_event("logout", interface="cli", details="User quit", path=audit_path)
             return 0
 
 

@@ -221,4 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# McSecurity local vault, legacy secrets, and audit logs
 vault.json
+passwords.json
+encryption.key
+audit.log
